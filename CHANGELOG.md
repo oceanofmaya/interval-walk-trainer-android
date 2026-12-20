@@ -2,6 +2,12 @@
 
 ## Version 1
 
+### 1.8.6 - 2026-12-20
+
+#### Bug Fixes
+
+- **Workout notification service:** Keep the interval timer running without crashing when Android 14+ activity recognition permission is missing, and start the ongoing workout notification only after that permission is granted.
+
 ### 1.8.5 - 2026-10-23
 
 #### Bug Fixes

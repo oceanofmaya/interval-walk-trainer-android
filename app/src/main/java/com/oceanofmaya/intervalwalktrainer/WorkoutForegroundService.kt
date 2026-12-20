@@ -29,36 +29,52 @@ class WorkoutForegroundService : Service() {
             ACTION_PAUSE, ACTION_RESUME -> {
                 val isRunning = intent.action == ACTION_RESUME
                 currentState = currentState?.copy(isRunning = isRunning)
-                currentState?.let(::publishNotification)
-                sendWorkoutCommand(if (isRunning) COMMAND_RESUME else COMMAND_PAUSE)
-                START_STICKY
+                if (promoteToForeground(currentState)) {
+                    currentState?.let(::publishNotification)
+                    sendWorkoutCommand(if (isRunning) COMMAND_RESUME else COMMAND_PAUSE)
+                    START_STICKY
+                } else {
+                    START_NOT_STICKY
+                }
             }
             ACTION_UPDATE -> {
                 createNotificationChannel()
                 currentState = intent.toNotificationState()
-                currentState?.let(::startAsForegroundService)
-                START_STICKY
+                if (promoteToForeground(currentState)) START_STICKY else START_NOT_STICKY
             }
             ACTION_START, null -> {
                 createNotificationChannel()
-                startAsForegroundService(currentState)
-                START_STICKY
+                if (promoteToForeground(currentState)) START_STICKY else START_NOT_STICKY
             }
             else -> START_NOT_STICKY
         }
         return result
     }
 
-    private fun startAsForegroundService(state: WorkoutNotificationState?) {
+    private fun promoteToForeground(state: WorkoutNotificationState?): Boolean {
+        if (!isHealthForegroundServiceStartAllowed()) {
+            stopSelf()
+            return false
+        }
+        return startAsForegroundService(state)
+    }
+
+    private fun startAsForegroundService(state: WorkoutNotificationState?): Boolean {
         val notification = buildNotification(state)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            true
+        } catch (_: SecurityException) {
+            stopSelf()
+            false
         }
     }
 

@@ -827,14 +827,21 @@ open class MainActivity : AppCompatActivity() {
             notificationState == null -> Unit
             !timerState.isRunning && timerState.elapsedSeconds <= 0 -> Unit
             notificationState.shouldReplace(lastWorkoutNotificationState) -> {
-                lastWorkoutNotificationState = notificationState
-                try {
-                    ContextCompat.startForegroundService(
-                        this,
-                        WorkoutForegroundService.updateIntent(this, notificationState)
+                if (
+                    HealthForegroundServiceAccess.shouldStartServiceForNotificationUpdate(
+                        healthForegroundServiceAllowed = isHealthForegroundServiceStartAllowed(),
+                        shouldReplaceNotification = true
                     )
-                } catch (_: SecurityException) {
-                    // The existing permission flow reports health foreground-service denials.
+                ) {
+                    lastWorkoutNotificationState = notificationState
+                    try {
+                        ContextCompat.startForegroundService(
+                            this,
+                            WorkoutForegroundService.updateIntent(this, notificationState)
+                        )
+                    } catch (_: SecurityException) {
+                        // The existing permission flow reports health foreground-service denials.
+                    }
                 }
             }
         }
@@ -3668,18 +3675,20 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun startWorkoutForegroundService() {
-        if (needsActivityRecognitionForHealthForegroundService() && !hasActivityRecognitionPermission()) {
-            shouldStartForegroundServiceAfterPermission = true
-            ActivityCompat.requestPermissions(
-                this,
-                arrayOf(Manifest.permission.ACTIVITY_RECOGNITION),
-                REQUEST_CODE_ACTIVITY_RECOGNITION
-            )
-            android.widget.Toast.makeText(
-                this,
-                getString(R.string.snackbar_permission_activity_recognition_needed),
-                android.widget.Toast.LENGTH_LONG
-            ).show()
+        if (!isHealthForegroundServiceStartAllowed()) {
+            if (needsActivityRecognitionForHealthForegroundService()) {
+                shouldStartForegroundServiceAfterPermission = true
+                ActivityCompat.requestPermissions(
+                    this,
+                    arrayOf(Manifest.permission.ACTIVITY_RECOGNITION),
+                    REQUEST_CODE_ACTIVITY_RECOGNITION
+                )
+                android.widget.Toast.makeText(
+                    this,
+                    getString(R.string.snackbar_permission_activity_recognition_needed),
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+            }
             return
         }
 
@@ -3707,17 +3716,8 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun needsActivityRecognitionForHealthForegroundService(): Boolean {
-        return android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE
-    }
-
-    private fun hasActivityRecognitionPermission(): Boolean {
-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q) {
-            return true
-        }
-        return ContextCompat.checkSelfPermission(
-            this,
-            Manifest.permission.ACTIVITY_RECOGNITION
-        ) == PackageManager.PERMISSION_GRANTED
+        return android.os.Build.VERSION.SDK_INT >=
+            HealthForegroundServiceAccess.HEALTH_FOREGROUND_SERVICE_MIN_SDK
     }
 
     private fun areAppNotificationsEnabled(): Boolean {
@@ -3801,10 +3801,13 @@ open class MainActivity : AppCompatActivity() {
 
     private fun handleActivityRecognitionPermissionResult(grantResults: IntArray) {
         val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
-        val timerRunning = intervalTimer?.state?.value?.isRunning == true
+        val timerState = intervalTimer?.state?.value
+        val workoutActive = timerState != null &&
+            timerState.currentPhase !is IntervalPhase.Completed &&
+            (timerState.isRunning || timerState.elapsedSeconds > 0)
         val restartForegroundService = shouldStartForegroundServiceAfterPermission
         shouldStartForegroundServiceAfterPermission = false
-        if (granted && restartForegroundService && timerRunning) {
+        if (granted && restartForegroundService && workoutActive) {
             startWorkoutForegroundService()
         }
 
