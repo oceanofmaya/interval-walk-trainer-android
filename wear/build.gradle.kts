@@ -14,8 +14,8 @@ android {
         minSdk = 30
         targetSdk = 36
         // Keep Wear artifacts in a distinct Play version-code range.
-        versionCode = 81_001
-        versionName = "1.8.5"
+        versionCode = 82_001
+        versionName = "1.8.6"
     }
 
     signingConfigs {
